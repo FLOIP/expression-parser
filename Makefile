@@ -1,5 +1,4 @@
 PEGGY_TAG="node:20-alpine"
-PHP_80="floip-php:8.0-alpine"
 PHP_81="floip-php:8.1-alpine"
 DOCKER_RUN=docker run $(DOCKER_OPTS) -v `pwd`:/src -u `id -u` -w '/src' -e COMPOSER_HOME=.composer
 PEGGY=$(DOCKER_RUN) $(PEGGY_TAG) npx peggy
@@ -24,7 +23,6 @@ DOCKER_OPTS=--rm
 				docker-php \
 				testall \
 				prepare-for-test \
-				docker-php-80 \
 				docker-php-81
 
 default: parsers
@@ -67,9 +65,6 @@ else
 	composer install
 endif
 
-docker-php-80:
-	docker build -t $(PHP_80) .docker/php/8.0
-
 docker-php-81:
 	docker build -t $(PHP_81) .docker/php/8.1
 
@@ -78,52 +73,29 @@ prepare-for-test: docker-php
 	touch composer.lock
 	rm -rf vendor
 
-.ci/8.0/composerL6.lock: composer.json
+# Tests run on the Laravel and PHP versions the consuming apps use (voto5, voto5dn, voto5admin: Laravel 10, PHP 8.1).
+# Every Laravel 10 release has open advisories, which Composer refuses to install by default, so this throwaway
+# test manifest alone allows them. The package's own composer.json is untouched.
+.ci/8.1/composerL10.lock: composer.json
 	make prepare-for-test
-	cp composer.json .ci/8.0/composerL6.json
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.0/composerL6.json $(PHP_80) php -d memory_limit=-1 /usr/bin/composer require --dev "orchestra/testbench:~4.0" --no-suggest
+	cp composer.json .ci/8.1/composerL10.json
+	$(DOCKER_RUN) -e COMPOSER=.ci/8.1/composerL10.json $(PHP_81) composer config policy.advisories.block false
+	$(DOCKER_RUN) -e COMPOSER=.ci/8.1/composerL10.json $(PHP_81) php -d memory_limit=-1 /usr/bin/composer require --dev "orchestra/testbench:~8.0"
 
-.ci/8.0/composerL7.lock: composer.json
-	make prepare-for-test
-	cp composer.json .ci/8.0/composerL7.json
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.0/composerL7.json $(PHP_80) php -d memory_limit=-1 /usr/bin/composer require --dev "orchestra/testbench:~5.0" --no-suggest
-
-.ci/8.0/composerL8.lock: composer.json
-	make prepare-for-test
-	cp composer.json .ci/8.0/composerL8.json
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.0/composerL8.json $(PHP_80) php -d memory_limit=-1 /usr/bin/composer require --dev "orchestra/testbench:~6.0" --no-suggest
-
-.ci/8.1/composerL8.lock: composer.json
-	make prepare-for-test
-	cp composer.json .ci/8.1/composerL8.json
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.1/composerL8.json $(PHP_81) php -d memory_limit=-1 /usr/bin/composer require --dev "orchestra/testbench:~6.0" --no-suggest
-
-test80: prepare-for-test docker-php-80 .ci/8.0/composerL6.lock .ci/8.0/composerL7.lock .ci/8.0/composerL8.lock
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.0/composerL6.json $(PHP_80) composer install --no-suggest
-	$(DOCKER_RUN) $(PHP_80) ./vendor/bin/phpunit
-	rm .ci/8.0/composer*.lock
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.0/composerL7.json $(PHP_80) composer install --no-suggest
-	$(DOCKER_RUN) $(PHP_80) ./vendor/bin/phpunit
-	rm .ci/8.0/composer*.lock
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.0/composerL8.json $(PHP_80) composer install --no-suggest
-	$(DOCKER_RUN) $(PHP_80) ./vendor/bin/phpunit
-	rm .ci/8.0/composer*.lock
-
-test81: prepare-for-test docker-php-81 .ci/8.1/composerL8.lock
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.1/composerL8.json $(PHP_81) composer install --no-suggest
+test81: prepare-for-test docker-php-81 .ci/8.1/composerL10.lock
+	$(DOCKER_RUN) -e COMPOSER=.ci/8.1/composerL10.json $(PHP_81) composer install
 	$(DOCKER_RUN) $(PHP_81) ./vendor/bin/phpunit
 	rm .ci/8.1/composer*.lock
 
 test:
-	make test80 && make test81
+	make test81
 
 clean:
 	rm -rf node_modules
 	rm -rf vendor
 	rm -rf .composer
-	docker rmi $(PHP_80) 2>/dev/null || true
 	docker rmi $(PHP_81) 2>/dev/null || true
 
 rector-81:
-	$(DOCKER_RUN) -e COMPOSER=.ci/8.1/composerL8.json $(PHP_81) composer install --no-suggest
+	$(DOCKER_RUN) -e COMPOSER=.ci/8.1/composerL10.json $(PHP_81) composer install --no-suggest
 	$(DOCKER_RUN) $(PHP_81) vendor/bin/rector process
